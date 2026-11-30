@@ -21,6 +21,21 @@ TARIFFS = {
     "1_year": {"name": "1 год", "price": 1990, "days": 365}
 }
 
+PRODUCTS = {
+    "ableton": {
+        "name": "🎹 Ableton Live с нуля",
+        "url": "https://boosty.to/voiceinsidegalaxy/posts/4e901d3e-d781-4cd2-be1a-b54e15704fb7?share=ios_post_link"
+    },
+    "mastering": {
+        "name": "🎚️ Мастеринг (мини-курс)",
+        "url": "https://boosty.to/voiceinsidegalaxy/posts/ae2d6278-7ecb-4d5d-a1cb-e176c5ce8672?share=ios_post_link"
+    },
+    "drumkit": {
+        "name": "🥁 City Pop Drum Kit",
+        "url": "https://boosty.to/voiceinsidegalaxy/posts/ae713296-49c3-4a77-8d2e-c1acb50c52c4?share=ios_post_link"
+    }
+}
+
 bot = telebot.TeleBot(BOT_TOKEN)
 bot.remove_webhook()
 
@@ -42,14 +57,35 @@ def init_warnings_db():
 
 init_warnings_db()
 
-# ==================== КОМАНДЫ (приоритет выше) ====================
+# ==================== КЛАВИАТУРЫ ====================
+def get_main_menu():
+    """Главное меню"""
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    markup.add(types.InlineKeyboardButton("📢 Telegram канал", url=TELEGRAM_CHANNEL))
+    markup.add(types.InlineKeyboardButton("⚡️ Boosty", url="https://boosty.to/voiceinsidegalaxy?share=ios_blog_link"))
+    markup.add(types.InlineKeyboardButton("🔗 Все ссылки", url="https://voiceinsidegalaxy.github.io/Link/"))
+    markup.add(types.InlineKeyboardButton("🛍️ Продукты", callback_data="show_products"))
+    markup.add(types.InlineKeyboardButton("💎 Voice Inside Galaxy +", callback_data="vip"))
+    return markup
+
+def get_products_menu():
+    """Меню продуктов"""
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    for key, product in PRODUCTS.items():
+        markup.add(types.InlineKeyboardButton(product["name"], url=product["url"]))
+    markup.add(types.InlineKeyboardButton("◀️ Назад", callback_data="back_to_main"))
+    return markup
+
+# ==================== КОМАНДЫ ====================
 
 @bot.message_handler(commands=['start'])
 def start(message):
-    markup = types.InlineKeyboardMarkup(row_width=1)
-    markup.add(types.InlineKeyboardButton("Telegram канал", url=TELEGRAM_CHANNEL))
-    markup.add(types.InlineKeyboardButton("Voice Inside Galaxy +", callback_data="vip"))
-    bot.send_message(message.chat.id, "Voice Inside Galaxy", reply_markup=markup)
+    markup = get_main_menu()
+    bot.send_message(
+        message.chat.id,
+        "🎵 Voice Inside Galaxy\n\nВыбери раздел:",
+        reply_markup=markup
+    )
 
 @bot.message_handler(commands=['warn'])
 def warn_expired(message):
@@ -240,6 +276,30 @@ def callback(call):
         check_vip(call)
     elif call.data == "back_to_vip":
         show_tariffs(call)
+    elif call.data == "show_products":
+        show_products(call)
+    elif call.data == "back_to_main":
+        back_to_main(call)
+
+def show_products(call):
+    """Показать меню продуктов"""
+    markup = get_products_menu()
+    bot.edit_message_text(
+        "🛍️ Продукты и курсы\n\nВыбери:",
+        call.message.chat.id,
+        call.message.message_id,
+        reply_markup=markup
+    )
+
+def back_to_main(call):
+    """Вернуться в главное меню"""
+    markup = get_main_menu()
+    bot.edit_message_text(
+        "🎵 Voice Inside Galaxy\n\nВыбери раздел:",
+        call.message.chat.id,
+        call.message.message_id,
+        reply_markup=markup
+    )
 
 def show_tariffs(call):
     markup = types.InlineKeyboardMarkup(row_width=1)
