@@ -1,4 +1,3 @@
-```python
 import telebot
 from telebot import types
 import os
@@ -7,13 +6,18 @@ from datetime import datetime
 import threading
 import time
 
+# 1. ПРОВЕРКА ТОКЕНА (Чтобы бот не запускался с пустым токеном)
 BOT_TOKEN = os.environ.get('BOT_TOKEN')
+if not BOT_TOKEN:
+    raise ValueError("Ошибка: Не найден токен бота! Установите переменную окружения BOT_TOKEN")
 
 SONGS_CHAT_ID = -1003703009385
 CHANNEL_USERNAME = "@voiceinsideglxy"
 TELEGRAM_CHANNEL = "https://t.me/voiceinsideglxy"
 
-CHANNEL_ID = -1001524100665  # ID вашего канала
+# ВАЖНО: Убедитесь, что этот ID точно совпадает с ID вашего канала. 
+# Его можно узнать, переслав любой пост из канала боту @getidsbot или @userinfobot
+CHANNEL_ID = -1001524100665  
 
 PRODUCTS = {
     "ableton": {
@@ -68,52 +72,79 @@ def get_products_menu():
 # ==================== КОМАНДЫ ====================
 @bot.message_handler(commands=['start'])
 def start(message):
-    markup = get_main_menu()
-    bot.send_message(
-        message.chat.id,
-        "Voice Inside Galaxy\n\nВыбери раздел:",
-        reply_markup=markup
-    )
+    try:
+        markup = get_main_menu()
+        bot.send_message(
+            message.chat.id,
+            "Voice Inside Galaxy\n\nВыбери раздел:",
+            reply_markup=markup
+        )
+    except Exception as e:
+        print(f"Ошибка при ответе на /start: {e}")
 
-# ==================== ПРОВЕРКА ПОДПИСКИ НА КАНАЛ ====================
+# ==================== ПРОВЕРКА ПОДПИСКИ НА КАНАЛ (ГЛАВНОЕ ИСПРАВЛЕНИЕ) ====================
 @bot.message_handler(
-    func=lambda message: message.chat.id == SONGS_CHAT_ID and not (message.text and message.text.startswith('/')),
+    func=lambda message: message.chat.id == SONGS_CHAT_ID,
     content_types=['text', 'audio', 'voice', 'document', 'video', 'video_note',
                    'photo', 'sticker', 'animation', 'contact', 'location',
                    'venue', 'poll', 'dice']
 )
 def check_channel_subscription(message):
-    # Игнорируем посты, отправленные от имени вашего канала
-    if message.sender_chat is not None and message.sender_chat.id == CHANNEL_ID:
+    # 1. Игнорируем команды (чтобы не мешать другим ботам или админ-командам)
+    if message.text and message.text.startswith('/'):
         return
 
-    # Защита от служебного аккаунта Telegram (777000)
-    if message.from_user is None or message.from_user.id == 777000:
+    # 2. ГЛАВНОЕ: Если сообщение отправлено ОТ ИМЕНИ КАНАЛА
+    if message.sender_chat:
+        # Если ID канала-отправителя совпадает с вашим каналом — просто выходим
+        if message.sender_chat.id == CHANNEL_ID:
+            return
+        # Если это пересылка из другого канала/группы — тоже игнорируем для безопасности
+        return
+
+    # 3. Если сообщение от обычного пользователя
+    if message.from_user is None:
         return
 
     user_id = message.from_user.id
+    
+    # Игнорируем самого бота и системный аккаунт Telegram (777000)
+    if user_id == bot.get_me().id or user_id == 777000:
+        return
+
     username = message.from_user.username or f"user_{user_id}"
 
     try:
-        status = bot.get_chat_member(CHANNEL_USERNAME, user_id).status
+        # Проверяем статус пользователя в канале
+        chat_member = bot.get_chat_member(CHANNEL_USERNAME, user_id)
+        status = chat_member.status
+        
+        # Если пользователь подписан, админ или создатель — выходим, ничего не делаем
         if status in ['member', 'administrator', 'creator']:
             return
-    except:
+            
+    except Exception as e:
+        # Если произошла ошибка (например, пользователь заблокировал бота), 
+        # мы просто выходим, чтобы не ломать работу бота
         return
 
-    sent = bot.reply_to(
-        message,
-        f"@{username}, вы не подписаны на {CHANNEL_USERNAME}"
-    )
+    # 4. Если код дошел сюда — пользователь НЕ подписан. Выдаем предупреждение.
+    try:
+        sent = bot.reply_to(
+            message,
+            f"@{username}, вы не подписаны на {CHANNEL_USERNAME}"
+        )
 
-    conn = sqlite3.connect("warnings.db")
-    cursor = conn.cursor()
-    cursor.execute("""
-        INSERT OR REPLACE INTO warnings (user_id, message_id, warned_at)
-        VALUES (?, ?, ?)
-    """, (user_id, sent.message_id, datetime.now().isoformat()))
-    conn.commit()
-    conn.close()
+        conn = sqlite3.connect("warnings.db")
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT OR REPLACE INTO warnings (user_id, message_id, warned_at)
+            VALUES (?, ?, ?)
+        """, (user_id, sent.message_id, datetime.now().isoformat()))
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f"Ошибка при отправке предупреждения: {e}")
 
 # ==================== ПРОВЕРКА КТО ПОДПИСАЛСЯ ====================
 def check_who_subscribed():
@@ -122,14 +153,17 @@ def check_who_subscribed():
     cursor.execute("SELECT user_id, message_id FROM warnings")
     rows = cursor.fetchall()
 
+    users_to_remove = [] # Собираем ID для безопасного удаления
+
     for user_id, message_id in rows:
-        # Пропускаем служебный аккаунт Telegram
         if user_id == 777000:
-            cursor.execute("DELETE FROM warnings WHERE user_id = ?", (777000,))
+            users_to_remove.append(user_id)
             continue
 
         try:
-            status = bot.get_chat_member(CHANNEL_USERNAME, user_id).status
+            chat_member = bot.get_chat_member(CHANNEL_USERNAME, user_id)
+            status = chat_member.status
+            
             if status in ['member', 'administrator', 'creator']:
                 username = f"user_{user_id}"
                 try:
@@ -139,51 +173,61 @@ def check_who_subscribed():
                 except:
                     pass
 
-                cursor.execute("DELETE FROM warnings WHERE user_id = ?", (user_id,))
+                users_to_remove.append(user_id)
 
                 try:
                     bot.send_message(
                         SONGS_CHAT_ID,
-                        f"@{username} подписался на канал",
+                        f"✅ @{username} подписался на канал",
                         reply_to_message_id=message_id
                     )
-                except:
+                except Exception:
+                    # Если оригинальное сообщение было удалено, игнорируем ошибку
                     pass
-        except:
+        except Exception:
             pass
 
+    # Удаляем подписавшихся из базы данных
+    for uid in users_to_remove:
+        cursor.execute("DELETE FROM warnings WHERE user_id = ?", (uid,))
+        
     conn.commit()
     conn.close()
 
 def run_periodic_check():
     while True:
-        time.sleep(60)
+        time.sleep(60) # Проверка раз в 60 секунд
         try:
             check_who_subscribed()
-        except:
-            pass
+        except Exception as e:
+            print(f"Ошибка в фоновой проверке: {e}")
 
+# Запускаем фоновый поток проверки
 threading.Thread(target=run_periodic_check, daemon=True).start()
 
 # ==================== КОЛБЭКИ ====================
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
-    if call.data == "show_products":
-        bot.edit_message_text(
-            "Продукты и курсы\n\nВыбери:",
-            call.message.chat.id,
-            call.message.message_id,
-            reply_markup=get_products_menu()
-        )
-    elif call.data == "back_to_main":
-        bot.edit_message_text(
-            "Voice Inside Galaxy\n\nВыбери раздел:",
-            call.message.chat.id,
-            call.message.message_id,
-            reply_markup=get_main_menu()
-        )
+    try:
+        if call.data == "show_products":
+            bot.edit_message_text(
+                "Продукты и курсы\n\nВыбери:",
+                call.message.chat.id,
+                call.message.message_id,
+                reply_markup=get_products_menu()
+            )
+        elif call.data == "back_to_main":
+            bot.edit_message_text(
+                "Voice Inside Galaxy\n\nВыбери раздел:",
+                call.message.chat.id,
+                call.message.message_id,
+                reply_markup=get_main_menu()
+            )
+    except Exception as e:
+        # Игнорируем ошибку "message is not modified", если пользователь быстро нажимает кнопки
+        pass
 
 if __name__ == "__main__":
-    print("Бот запущен!")
-    bot.polling(none_stop=True)
-```
+    print("✅ Бот успешно запущен!")
+    # interval=1 и timeout=20 предотвращают "падение" бота при временных проблемах с сетью
+    bot.polling(none_stop=True, interval=1, timeout=20)
