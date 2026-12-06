@@ -1,3 +1,4 @@
+```python
 import telebot
 from telebot import types
 import os
@@ -11,6 +12,8 @@ BOT_TOKEN = os.environ.get('BOT_TOKEN')
 SONGS_CHAT_ID = -1003703009385
 CHANNEL_USERNAME = "@voiceinsideglxy"
 TELEGRAM_CHANNEL = "https://t.me/voiceinsideglxy"
+
+CHANNEL_ID = -1001524100665  # ID вашего канала
 
 PRODUCTS = {
     "ableton": {
@@ -80,6 +83,14 @@ def start(message):
                    'venue', 'poll', 'dice']
 )
 def check_channel_subscription(message):
+    # Игнорируем посты, отправленные от имени вашего канала
+    if message.sender_chat is not None and message.sender_chat.id == CHANNEL_ID:
+        return
+
+    # Защита от служебного аккаунта Telegram (777000)
+    if message.from_user is None or message.from_user.id == 777000:
+        return
+
     user_id = message.from_user.id
     username = message.from_user.username or f"user_{user_id}"
 
@@ -112,6 +123,11 @@ def check_who_subscribed():
     rows = cursor.fetchall()
 
     for user_id, message_id in rows:
+        # Пропускаем служебный аккаунт Telegram
+        if user_id == 777000:
+            cursor.execute("DELETE FROM warnings WHERE user_id = ?", (777000,))
+            continue
+
         try:
             status = bot.get_chat_member(CHANNEL_USERNAME, user_id).status
             if status in ['member', 'administrator', 'creator']:
@@ -170,3 +186,4 @@ def callback(call):
 if __name__ == "__main__":
     print("Бот запущен!")
     bot.polling(none_stop=True)
+```
