@@ -51,7 +51,7 @@ def start(message):
         
         bot.send_message(
             message.chat.id,
-            "Voice Inside Galaxy\n\nНажмите кнопку ниже, чтобы открыть VIG Market:",
+            "Нажмите кнопку ниже, чтобы открыть VIG Market:",
             reply_markup=markup
         )
     except Exception as e:
